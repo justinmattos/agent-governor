@@ -1,6 +1,6 @@
 ---
 name: triage-pr-review-comments
-description: Triage unresolved review comments across a PR or a whole stack. Defaults to review-bot comments only (checking in only if a PR or stack has nothing but human comments), fetches unresolved threads for every PR, analyzes them in parallel, fixes valid issues on the correct branch, replies to bot false positives, drafts replies to human reviewers for approval before posting, and submits. Use when the user asks to review, triage, or address bot and/or human reviewer comments on a PR or stack.
+description: Triage unresolved review comments across a PR or a whole stack. Defaults to review-bot comments only (checking in only if a PR or stack has nothing but human comments), fetches unresolved threads and each bot's latest review summary for every PR, analyzes them in parallel, fixes valid issues on the correct branch, replies to bot false positives, drafts replies to human reviewers for approval before posting, and submits. Use when the user asks to review, triage, or address bot and/or human reviewer comments on a PR or stack.
 ---
 
 # Triage PR Review Comments
@@ -33,7 +33,7 @@ Check in **after fetching** (Step 1), not before, in these cases:
 - A PR or the stack has **only human comments** and nothing for bot-only to act on — surface that and ask whether to triage the human comments too, so a bot-only run doesn't silently do nothing.
 - The user explicitly asked to include human comments — then handle both from the start (Steps 3–4).
 
-Also confirm: **re-trigger the review bot after submitting?** Many bots review automatically only on first publish and do **not** re-review on later pushes — those must be re-triggered manually (e.g. commenting the bot's trigger phrase). Default to yes when the run will push code fixes; skip it for a reply-only run. Record the answer for Step 5.
+Also confirm: **re-trigger the review bot after submitting?** Many bots review automatically only on first publish and do **not** re-review on later pushes — those must be re-triggered manually (e.g. commenting the bot's trigger phrase). Default to yes when the run will push code fixes or answer blocking summary findings (Step 1) — a summary can't be resolved, so only a fresh review clears its verdict; skip it for a run that only replies on threads. Record the answer for Step 5.
 
 ### Step 1 — Fetch comments for all PRs (parallel)
 
@@ -42,7 +42,14 @@ For each PR, fetch review threads with the GraphQL query in the reference. Keep 
 - **Bot threads** — first comment authored by the review bot. Extract thread `id`, `body`, `path`, `line`, severity.
 - **Human threads** (only if in scope) — any other first author. Extract `body`, `path`, `line`, `author.login`. Treat other automated authors (`github-actions`, `vercel`, …) as low priority; use judgment on whether they warrant a response.
 
-Skip PRs with zero relevant unresolved comments.
+**Also fetch review summaries** with the second query in the reference. Inline threads aren't the whole picture: a bot's top-level review (or summary comment) can raise findings that have no inline thread, and can withhold approval over them. A PR with zero open threads can still be blocked.
+
+- **Read each bot's latest summary** and pull out every finding it raises that needs a response — whatever its layout. Each becomes a **summary finding**, linked to the review. Also note whether the bot is withholding approval over them (its review state, or what the summary itself says).
+- **Older reviews** — if the summary predates the latest push, some findings may already be fixed; Step 3 checks each against the current code.
+- **Don't repeat yourself** — skip a summary you already answered on an earlier run, unless the bot has reviewed again since. A finding that repeats an inline thread is handled through that thread.
+- **Human review bodies** (only if humans are in scope) — points a human raised only in their review body are triaged like human comments.
+
+Skip PRs with zero relevant unresolved comments **and** no summary findings.
 
 ### Step 2 — Confirm order
 
@@ -53,6 +60,8 @@ Process fixes bottom-to-top so a stack restacks cleanly. For a single PR this is
 Analyze one PR's comments per worker (in parallel if this agent supports subagents; otherwise sequentially). Each reads the flagged source and traces every claim through the actual code — imports, call sites, endpoints — before judging.
 
 **Bot comments** → a verdict: **VALID BUG**, **FALSE POSITIVE**, or **LOW-PRIORITY CLEANUP**. Review bots hallucinate bugs when run with limited context, so verify against the real code rather than trusting the claim. For valid bugs, include a concise fix.
+
+**Summary findings** → the same verdicts as bot comments, or **ALREADY ADDRESSED** (fixed since the review, or answered in a thread).
 
 **Human comments** → don't force a bug verdict; a reviewer may be asking, requesting, nitpicking, suggesting, or just remarking. For each:
 
@@ -69,6 +78,10 @@ Analyze one PR's comments per worker (in parallel if this agent supports subagen
 - Valid bugs → fix on the correct branch (see "Apply a fix"). **Resolve these threads only after the fix is actually pushed** (Step 5) — resolving on a local-only fix risks a submit failure leaving the thread resolved but the fix unpushed.
 
 Only resolve bot threads. Never auto-resolve human threads.
+
+**Summary findings (automatic, one comment per PR):** valid bugs are fixed like any other (see "Apply a fix"). A summary has no thread to reply on or resolve, so answer all of a PR's summary findings in **one** top-level PR comment (reference snippet), posted when its outcomes are live — right away if nothing needs pushing, otherwise after the push in Step 5. Link the review it answers and say briefly what happened to each finding (fixed, why it's a false positive, or where it was already addressed).
+
+Human review-body points go through the human draft-and-approve flow below; an approved reply is posted as a top-level PR comment.
 
 **Human comments (draft, then confirm before posting):** Group the comments into clusters, give each one a short ID, then present every comment as its own inline block — **not** a table (a table cell can't hold a readable diff). Give enough context to follow each thread without opening GitHub.
 
@@ -121,17 +134,21 @@ Wait for approval. The user directs by ID: a cluster ID (`A: approve`) applies t
 
 ### Step 5 — Submit
 
-After all fixes are applied and confirmed: push the branch(es). Graphite → `gt submit --stack --no-interactive`; plain git → `git push` per branch. Only after the push succeeds, resolve the bot threads whose valid-bug fixes just landed. If the push fails, leave them unresolved so a re-run reprocesses them.
+After all fixes are applied and confirmed: push the branch(es). Graphite → `gt submit --stack --no-interactive`; plain git → `git push` per branch. Only after the push succeeds, resolve the bot threads whose valid-bug fixes just landed and post each PR's pending summary-answer comment. If the push fails, leave the threads unresolved and the summary comments unposted so a re-run reprocesses them.
 
 **Re-trigger the bot** (if opted in at Step 0): once the push succeeds, comment the bot's trigger phrase on each PR. Findings trickle in over minutes; to triage the new wave in the same session, wait for them to land, then re-run from Step 1. Otherwise tell the user the wave is running and they can re-invoke this skill when it finishes.
 
 ### Step 6 — Report
 
+A PR is **clean** only when it has no unresolved in-scope threads **and** no bot summary still blocking it. Answering a summary doesn't unblock it — the bot's next review does. So a PR whose summary findings you answered but whose bot hasn't re-reviewed is **awaiting re-review**, not clean.
+
 Present a summary (omit empty sections):
 
-- **Valid bugs fixed** — PR · bug · severity · fix
-- **Bot false positives dismissed** — PR · bug · why invalid
+- **Valid bugs fixed** — PR · bug · severity · source (thread / summary) · fix
+- **Bot false positives dismissed** — PR · bug · source · why invalid
+- **Summary findings answered** — PR · bot · finding · outcome · link to the answer comment
 - **Human comments addressed** — ID · PR · comment (author) · category · resolution (fixed / replied / flagged for you)
+- **PR status** — each PR as clean, awaiting re-review (bot re-triggered or not), or still blocked (and by what)
 
 ## Key patterns
 
