@@ -10,6 +10,7 @@ per file, concatenated in filename order. Optional frontmatter holds one control
 key, consumed and never emitted:
     agents: [claude_code, codex, cursor]   restrict which agents receive the file
 """
+import argparse
 import os
 import re
 import shutil
@@ -171,9 +172,18 @@ def cmd_show(argv):
 
 
 def cmd_sync(argv):
-    dry = "--dry-run" in argv
-    agents_filter = _opt(argv, "--agents")
-    wanted = agents_filter.split(",") if agents_filter else ALL_TARGETS
+    # argparse exits on --help and on anything it doesn't recognise, so a mistyped
+    # flag can't fall through to rewriting the user's instruction files.
+    parser = argparse.ArgumentParser(
+        prog="govctl instructions-sync", allow_abbrev=False,
+        description="Deliver the standing instructions to each agent.")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="show what would change, write nothing")
+    parser.add_argument("--agents", metavar="x,y",
+                        help=f"only these agents (default: {','.join(ALL_TARGETS)})")
+    args = parser.parse_args(argv)
+    dry = args.dry_run
+    wanted = args.agents.split(",") if args.agents is not None else ALL_TARGETS
     unknown = [a for a in wanted if a not in TARGETS]
     if unknown:
         print("unknown agent(s):", ", ".join(unknown), file=sys.stderr)

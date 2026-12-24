@@ -13,6 +13,7 @@ SKILL.md frontmatter is plain `key: value` scalars. One control key is consumed
 by skillsync and never emitted:
     agents: [claude_code, codex, cursor]   restrict which agents receive the skill
 """
+import argparse
 import json
 import os
 import re
@@ -174,11 +175,21 @@ def cmd_list(_):
 
 
 def cmd_sync(argv):
-    dry = "--dry-run" in argv
-    only = _opt(argv, "--only")
-    agents_filter = _opt(argv, "--agents")
-    only = set(only.split(",")) if only else None
-    agents_filter = set(agents_filter.split(",")) if agents_filter else None
+    # argparse exits on --help and on anything it doesn't recognise, so a mistyped
+    # flag can't fall through to overwriting installed skills and publishing.
+    parser = argparse.ArgumentParser(
+        prog="govctl skills-sync", allow_abbrev=False,
+        description="Write the skill library to each agent, then publish it if a repo is configured.")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="show what would change, write and publish nothing")
+    parser.add_argument("--only", metavar="a,b", help="sync only these skills")
+    parser.add_argument("--agents", metavar="x,y",
+                        help=f"only these agents (default: {','.join(ALL_TARGETS)})")
+    parser.add_argument("--no-publish", action="store_true", help="skip the publish repo")
+    args = parser.parse_args(argv)
+    dry = args.dry_run
+    only = set(args.only.split(",")) if args.only is not None else None
+    agents_filter = set(args.agents.split(",")) if args.agents is not None else None
 
     all_skills = discover()
     skills = all_skills
@@ -210,19 +221,11 @@ def cmd_sync(argv):
 
     # The published repo always carries the full library, whatever --only/--agents
     # narrowed the local sync to.
-    if "--no-publish" not in argv:
+    if not args.no_publish:
         status = publish(all_skills, emit, _agents_of, dry_run=dry)
         if status:
             print(status)
     return 0
-
-
-def _opt(argv, flag):
-    if flag in argv:
-        i = argv.index(flag)
-        if i + 1 < len(argv):
-            return argv[i + 1]
-    return None
 
 
 COMMANDS = {"list": cmd_list, "sync": cmd_sync}

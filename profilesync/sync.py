@@ -25,6 +25,7 @@ profile-owned servers, and anything under `retire`, from each agent's everyday c
 and writes `everyday` servers into it. An everyday server's optional `agents` list
 (e.g. `["claude_code"]`) limits it to those agents; the others treat it as profile-owned.
 """
+import argparse
 import json
 import os
 import re
@@ -273,10 +274,17 @@ def main(argv):
     if cmd == "list":
         return list_profiles()
     if cmd == "sync":
-        only = None
-        if "--only" in rest:
-            only = set(rest[rest.index("--only") + 1].split(","))
-        return sync(dry_run="--dry-run" in rest, only=only)
+        # argparse exits on --help and on anything it doesn't recognise, so a mistyped
+        # flag can't fall through to rewriting each agent's MCP config.
+        parser = argparse.ArgumentParser(
+            prog="govctl profiles-sync", allow_abbrev=False,
+            description="Write the agent profiles and everyday MCP servers to each agent.")
+        parser.add_argument("--dry-run", action="store_true",
+                            help="show what would change, write nothing")
+        parser.add_argument("--only", metavar="a,b", help="sync only these profiles")
+        args = parser.parse_args(rest)
+        only = set(args.only.split(",")) if args.only is not None else None
+        return sync(dry_run=args.dry_run, only=only)
     if cmd == "run" and rest:
         return run(rest[0], rest[1:])
     if cmd == "launch" and rest:
