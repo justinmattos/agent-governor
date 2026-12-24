@@ -11,6 +11,7 @@ merges only the governor's hook entries into it — entries whose command refere
 governor adapter — replacing any it already installed and leaving every other key
 and every hook the user added byte-for-byte in place. Re-running is idempotent.
 """
+import argparse
 import copy
 import json
 import os
@@ -149,18 +150,19 @@ def cmd_list(_):
     return 0
 
 
-def _opt(argv, flag):
-    if flag in argv:
-        i = argv.index(flag)
-        if i + 1 < len(argv):
-            return argv[i + 1]
-    return None
-
-
 def cmd_sync(argv):
-    dry = "--dry-run" in argv
-    agents_filter = _opt(argv, "--agents")
-    wanted = agents_filter.split(",") if agents_filter else ALL_TARGETS
+    # argparse exits on --help and on anything it doesn't recognise, so a mistyped
+    # flag can't fall through to rewriting the user's hook settings.
+    parser = argparse.ArgumentParser(
+        prog="govctl hooks-sync", allow_abbrev=False,
+        description="Merge the governor's hook entries into each agent's hook settings file.")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="show what would change, write nothing")
+    parser.add_argument("--agents", metavar="x,y",
+                        help=f"only these agents (default: {','.join(ALL_TARGETS)})")
+    args = parser.parse_args(argv)
+    dry = args.dry_run
+    wanted = args.agents.split(",") if args.agents is not None else ALL_TARGETS
     unknown = [a for a in wanted if a not in TARGETS]
     if unknown:
         print("unknown agent(s):", ", ".join(unknown), file=sys.stderr)
