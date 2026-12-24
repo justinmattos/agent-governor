@@ -287,6 +287,7 @@ def selftest(_):
         "## Summary\nSwap a manual post-release step for an automatic one so nobody has to remember it.\n\n"
         "## Today\nSomeone runs the cleanup by hand after each release, and it is often forgotten, leaving stale data around.\n\n"
         "## After\nThe cleanup runs on its own once a release finishes, so stale data never lingers and no one has to remember it.\n\n"
+        "## Rests on\n- **Assumed** Nobody relies on the cleanup being late. Check first: ask the release owner.\n\n"
         "## Changes\n- Run the cleanup automatically once a release finishes. [K1]\n\n"
         "## Appendix\n- [K1] `scripts/cleanup.sh` — the cleanup this triggers automatically\n"
     )
