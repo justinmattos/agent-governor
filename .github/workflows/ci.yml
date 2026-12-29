@@ -15,6 +15,13 @@ jobs:
         # in the adapters and syncers, which are meant to stay portable.
         os: [macos-latest, ubuntu-latest]
         python: ["3.9", "3.12"]
+        # ubuntu-latest (26.04) has no Python 3.9 build; 24.04 is the newest that does.
+        exclude:
+          - os: ubuntu-latest
+            python: "3.9"
+        include:
+          - os: ubuntu-24.04
+            python: "3.9"
 
     steps:
       - uses: actions/checkout@v4
