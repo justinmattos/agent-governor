@@ -11,6 +11,8 @@ Graphite (`gt`) owns branch topology and stacks here — drive the restack throu
 
 **Authorization:** invoking this skill *is* the user's go-ahead to force-push the restacked branch or stack — your own feature branch(es) — to its remote once the lint/format gate passes; do it without stopping to confirm. The force is with-lease, so it won't clobber a teammate's newer commit. The one thing it does not authorize is rewriting shared history (trunk, or a branch someone else is on) — never do that without an explicit request.
 
+**When to run it:** a restack gives every branch above it a new commit and re-runs CI on each PR that's marked ready. Do it for a real conflict, a change you need from trunk, or because the user asked, not just because trunk moved. If the PRs look abandoned or about to be closed, check with the user first.
+
 ## Step 0 — Preflight
 
 This skill assumes Graphite is set up for the repo (the standard here). Confirm where you are and what's stacked:
@@ -72,6 +74,8 @@ Push the restacked branch(es) to the remote. Force is required because the resta
 - **Single tracked branch:** `gt submit --no-interactive`.
 
 `gt submit` force-pushes with lease under the hood, so it won't clobber a teammate's newer commit — if the push is rejected, someone else moved the branch: re-run Step 1 to fold their work in before submitting again.
+
+**Reviews after the push:** don't request a new review for a PR that only moved. If resolving a conflict changed a PR's own diff, name that PR in the report as due a new review, but don't request it here. Don't push to a PR while a review is running on it. In the report, list any PR whose approval is now on an older commit and whether its own diff changed.
 
 Invoking this skill authorizes this push (see **Authorization** above), so submit without a separate confirmation once the gate passes, even for a bare "resolve my conflicts" — it updates the open PR(s). The authorization covers only your own branch/stack; never force-push shared history.
 
